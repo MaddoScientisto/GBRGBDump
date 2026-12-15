@@ -13,7 +13,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\GBTools.ImageSharp.GameBoyCamera\GBTools.ImageSharp.GameBoyCamera.csproj" />
+    <ProjectReference Include="..\GBTools.SkiaSharp.GameBoyCamera\GBTools.SkiaSharp.GameBoyCamera.csproj" />
   </ItemGroup>
 
 </Project>

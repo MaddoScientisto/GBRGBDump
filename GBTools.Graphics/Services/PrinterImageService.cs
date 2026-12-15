@@ -1,181 +1,154 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Drawing.Processing;
-using SixLabors.ImageSharp.Formats.Png;
-using SixLabors.ImageSharp.PixelFormats;
-using SixLabors.ImageSharp.Processing;
+﻿using SkiaSharp;
 
 namespace GBTools.Graphics.Services;
+
 public class PrinterImageService()
 {
-    const int COMMAND_INIT = 0x01;
-    const int COMMAND_PRINT = 0x02;
-    const int COMMAND_DATA = 0x04;
-    const int COMMAND_TRANSFER = 0x10;
+    private const int CommandInit = 0x01;
+    private const int CommandPrint = 0x02;
+    private const int CommandData = 0x04;
+    private const int CommandTransfer = 0x10;
 
-    const int PRINTER_WIDTH = 20;
-    const int CAMERA_WIDTH = 16;
-    const int TILE_SIZE = 0x10;
-    const int TILE_HEIGHT = 8;
-    const int TILE_WIDTH = 8;
+    private const int PrinterWidth = 20;
+    private const int CameraWidth = 16;
+    private const int TileByteCount = 0x10;
+    private const int TileHeight = 8;
+    private const int TileWidth = 8;
 
     public async Task<List<string>> GetImages(byte[] resData)
     {
-        var size = resData.Length;
-        var processedData = new byte[(int)Math.Max(1024 * 1024, size)];
+        int size = resData.Length;
+        byte[] processedData = new byte[Math.Max(1024 * 1024, size)];
+        SKBitmap canvas = new(1, 1);
+        int bufferStart = 0;
+        int ptr = 0;
+        int idx = 0;
+        int len = 0;
+        List<string> canvases = [];
 
-        using var canvas = new Image<Rgba32>(1, 1);
-
-        var bufferStart = 0;
-        var ptr = 0;
-        var idx = 0;
-        var len = 0;
-
-        var canvases = new List<string>();
-
-        await Task.Run(() =>
+        try
         {
-            while (idx < size)
+            await Task.Run(() =>
             {
-                var command = resData[idx++];
-                switch (command)
+                while (idx < size)
                 {
-                    case COMMAND_INIT:
-                        break;
-                    case COMMAND_PRINT:
-
-
-                        if ((len = resData[idx++] | (resData[idx++] << 8)) != 4)
-                        {
-                            idx = size;
+                    byte command = resData[idx++];
+                    switch (command)
+                    {
+                        case CommandInit:
                             break;
-                        }
+                        case CommandPrint:
+                            if ((len = resData[idx++] | (resData[idx++] << 8)) != 4)
+                            {
+                                idx = size;
+                                break;
+                            }
 
-                        var sheets = resData[idx++];
-                        var margins = resData[idx++];
-                        var palette = resData[idx++];
-                        var exposure = (byte)Math.Min(0xFF, 0x80 + resData[idx++]);
+                            byte sheets = resData[idx++];
+                            byte margins = resData[idx++];
+                            byte palette = resData[idx++];
+                            byte exposure = (byte)Math.Min(0xFF, 0x80 + resData[idx++]);
+                            palette = palette != 0 ? palette : (byte)0xE4;
 
-                        palette = (palette != 0) ? palette : (byte)0xE4;
-
-                        if (Render(canvas, processedData, bufferStart, ptr, PRINTER_WIDTH, sheets, margins, palette,
-                                exposure))
-                        {
-                            canvases.Add(Utilities.CanvasToBase64(canvas));
-                            canvas.Mutate(x => x.Resize(1, 1).Clear(SixLabors.ImageSharp.Color.Transparent));
-                        }
-
-                        bufferStart = ptr;
-
-                        break;
-                    case COMMAND_TRANSFER:
-                        {
-                            len = resData[idx++] | (resData[idx++] << 8);
-                            var currentImageStart = ptr;
-
-                            ptr = Decode(false, resData, size, len, idx, processedData, ptr);
-
-                            idx += len;
-
-                            Render(canvas, processedData, currentImageStart, ptr, CAMERA_WIDTH, 1, 0x03,
-                                0xE4, 0Xff);
-
-                            canvases.Add(Utilities.CanvasToBase64(canvas));
-                            canvas.Mutate(x => x.Resize(1, 1).Clear(SixLabors.ImageSharp.Color.Transparent));
+                            if (Render(ref canvas, processedData, bufferStart, ptr, PrinterWidth, sheets, margins, palette, exposure))
+                            {
+                                canvases.Add(Utilities.CanvasToBase64(canvas));
+                                ResetCanvas(ref canvas);
+                            }
 
                             bufferStart = ptr;
-
                             break;
-                        }
-                    case COMMAND_DATA:
-                        {
-                            var compression = resData[idx++];
+                        case CommandTransfer:
+                            len = resData[idx++] | (resData[idx++] << 8);
+                            int currentImageStart = ptr;
+                            ptr = Decode(false, resData, size, len, idx, processedData, ptr);
+                            idx += len;
+                            Render(ref canvas, processedData, currentImageStart, ptr, CameraWidth, 1, 0x03, 0xE4, 0xFF);
+                            canvases.Add(Utilities.CanvasToBase64(canvas));
+                            ResetCanvas(ref canvas);
+                            bufferStart = ptr;
+                            break;
+                        case CommandData:
+                            byte compression = resData[idx++];
                             len = resData[idx++] | (resData[idx++] << 8);
                             ptr = Decode(compression != 0, resData, size, len, idx, processedData, ptr);
                             idx += len;
                             break;
-                        }
-                    default:
-                        idx = size;
-                        break;
-                }
+                        default:
+                            idx = size;
+                            break;
+                    }
 
-                if (canvas.Height > 1)
-                {
-                    canvases.Add(Utilities.CanvasToBase64(canvas));
-                    canvas.Mutate(x => x.Resize(1, 1).Clear(SixLabors.ImageSharp.Color.Transparent));
+                    if (canvas.Height > 1)
+                    {
+                        canvases.Add(Utilities.CanvasToBase64(canvas));
+                        ResetCanvas(ref canvas);
+                    }
                 }
-            }
-        });
+            });
 
-        return canvases;
+            return canvases;
+        }
+        finally
+        {
+            canvas.Dispose();
+        }
     }
 
-    private bool Render(Image<Rgba32> canvas, byte[] imageData, int imageStart, int imageEnd, int imageTileWidth, int sheets,
+    private bool Render(ref SKBitmap canvas, byte[] imageData, int imageStart, int imageEnd, int imageTileWidth, int sheets,
         byte margin, byte palette, byte exposure)
     {
-        var canvasHeight = 1;
-        var canvasWidth = 1;
+        byte[] shades =
+        [
+            (byte)((exposure * ((palette >> 0) & 0x03)) / 3),
+            (byte)((exposure * ((palette >> 2) & 0x03)) / 3),
+            (byte)((exposure * ((palette >> 4) & 0x03)) / 3),
+            (byte)((exposure * ((palette >> 6) & 0x03)) / 3),
+        ];
 
-        // Create a new palette (just like the Uint8Array in JavaScript)
-        byte[] pal = new byte[4];
-        pal[0] = (byte)((exposure * ((palette >> 0) & 0x03)) / 3);
-        pal[1] = (byte)((exposure * ((palette >> 2) & 0x03)) / 3);
-        pal[2] = (byte)((exposure * ((palette >> 4) & 0x03)) / 3);
-        pal[3] = (byte)((exposure * ((palette >> 6) & 0x03)) / 3);
+        int tileY = 0;
+        int tileX = 0;
+        int newCanvasHeight = ((Math.Max(0, imageEnd - imageStart) / (TileByteCount * imageTileWidth))) * TileHeight;
+        SKBitmap rendered = new(imageTileWidth * TileWidth, newCanvasHeight);
+        using (SKCanvas skCanvas = new(rendered))
+        {
+            skCanvas.Clear(SKColors.Transparent);
+        }
 
-        // Determine initial tile positions
-        int tile_y = (canvasHeight / TILE_HEIGHT);
-        int tile_x = 0;
+        canvas.Dispose();
+        canvas = rendered;
 
-        // Resize canvas height dynamically
-        int newCanvasHeight = ((canvasHeight >> 3) << 3) +
-                              ((Math.Max(0, imageEnd - imageStart) / (TILE_SIZE * imageTileWidth)) >> 0) * 8;
-
-        canvas.Mutate(x =>
-            x
-                .Resize(imageTileWidth * 8, newCanvasHeight)
-                .Clear(SixLabors.ImageSharp.Color.Transparent)
-        );
-
-        // Iterate through the image data and modify the canvas pixels
         for (int i = imageStart; i < imageEnd;)
         {
-            for (int t = 0; t < 8; t++)
+            for (int y = 0; y < TileHeight; y++)
             {
-                byte b1 = imageData[i++];
-                byte b2 = imageData[i++];
+                byte low = imageData[i++];
+                byte high = imageData[i++];
 
-                for (int b = 0; b < 8; b++)
+                for (int x = 0; x < TileWidth; x++)
                 {
-                    // Calculate the pixel position
-                    int posX = (tile_x * 8) + b;
-                    int posY = (tile_y * 8) + t;
-
-                    // Calculate the color index
-                    int colorIndex = ((b1 >> (7 - b)) & 1) | (((b2 >> (7 - b)) & 1) << 1);
-
-                    // Set the pixel color
-                    byte grayscaleValue = (byte)(0xFF - pal[colorIndex]);
-                    Rgba32 color = new Rgba32(grayscaleValue, grayscaleValue, grayscaleValue, 255); // Grayscale color
-                    canvas[posX, posY] = color;
+                    int colorIndex = ((low >> (7 - x)) & 1) | (((high >> (7 - x)) & 1) << 1);
+                    byte shade = (byte)(0xFF - shades[colorIndex]);
+                    canvas.SetPixel((tileX * TileWidth) + x, (tileY * TileHeight) + y, new SKColor(shade, shade, shade));
                 }
             }
 
-            // Move to the next tile
-            tile_x += 1;
-            if (tile_x >= imageTileWidth)
+            tileX++;
+            if (tileX >= imageTileWidth)
             {
-                tile_x = 0;
-                tile_y++;
+                tileX = 0;
+                tileY++;
             }
         }
 
-        return ((margin & 0x0f) != 0);
+        return (margin & 0x0F) != 0;
+    }
+
+    private static void ResetCanvas(ref SKBitmap canvas)
+    {
+        canvas.Dispose();
+        canvas = new SKBitmap(1, 1);
+        canvas.Erase(SKColors.Transparent);
     }
 
     private int Decode(
@@ -187,19 +160,16 @@ public class PrinterImageService()
         byte[] dest,
         int destPtr)
     {
-        // Check if the source pointer and data length are within the source size bounds
         if (sourPtr + sourDataLen <= sourSize)
         {
             if (isCompressed)
             {
-                // Compressed data decoding
                 int stop = sourPtr + sourDataLen;
                 while (sourPtr < stop)
                 {
                     byte tag = sour[sourPtr++];
-                    if ((tag & 0x80) != 0) // Check if the most significant bit is set
+                    if ((tag & 0x80) != 0)
                     {
-                        // Read the compressed data
                         byte data = sour[sourPtr++];
                         for (int i = 0; i < ((tag & 0x7F) + 2); i++)
                         {
@@ -208,7 +178,6 @@ public class PrinterImageService()
                     }
                     else
                     {
-                        // Copy uncompressed data
                         for (int i = 0; i < (tag + 1); i++)
                         {
                             dest[destPtr++] = sour[sourPtr++];
@@ -218,7 +187,6 @@ public class PrinterImageService()
             }
             else
             {
-                // No compression, directly copy the source to destination
                 for (int i = 0; i < sourDataLen; i++)
                 {
                     dest[destPtr++] = sour[sourPtr++];

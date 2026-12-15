@@ -1,18 +1,6 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Drawing;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+﻿using System.Linq;
 using GBTools.Common;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Drawing.Processing;
-using SixLabors.ImageSharp.PixelFormats;
-using SixLabors.ImageSharp.Processing;
 using SkiaSharp;
-using static System.Runtime.InteropServices.JavaScript.JSType;
-using Color = SixLabors.ImageSharp.Color;
 
 namespace GBTools.Graphics
 {
@@ -50,7 +38,7 @@ namespace GBTools.Graphics
             {
                 var tiles = ParseAndDecode(rawTiles);
 
-                using var image = RenderTilesToImage(tiles);
+                using var image = RenderTilesToBitmap(tiles);
 
                 var base64EncodedImage = Utilities.CanvasToBase64(image);
 
@@ -67,8 +55,7 @@ namespace GBTools.Graphics
 
 
             using var bitmap = RenderTilesToBitmap(tiles);
-            var image = SKImage.FromBitmap(bitmap);
-            return image;
+            return SKImage.FromBitmap(bitmap);
         }
 
         public async Task SaveImageAsync(SKImage image, string filePath)
@@ -161,7 +148,7 @@ namespace GBTools.Graphics
             
             var bitmap = new SKBitmap(imageWidth, imageHeight);
             using var canvas = new SKCanvas(bitmap);
-            canvas.Clear(SKColors.White); // Clear with white background
+            canvas.Clear(SKColors.White);
 
             for (int index = 0; index < tiles.Count; index++)
             {
@@ -173,56 +160,16 @@ namespace GBTools.Graphics
                 {
                     for (int j = 0; j < TilePixelHeight; j++)
                     {
-                        var color = ColorFromPixelValue(pixels[j * TilePixelWidth + i]);
-                        using var paint = new SKPaint();
-                        paint.Color = color;
-                        paint.IsAntialias = false;
-                        paint.FilterQuality = SKFilterQuality.None;
-                        canvas.DrawPoint(tileXOffset * TilePixelWidth + i, tileYOffset * TilePixelHeight + j, paint);
-                        //canvas.DrawRect(tileXOffset * TilePixelWidth + i, tileYOffset * TilePixelHeight + j, 1, 1, paint);
+                        bitmap.SetPixel(
+                            tileXOffset * TilePixelWidth + i,
+                            tileYOffset * TilePixelHeight + j,
+                            ColorFromPixelValue(pixels[j * TilePixelWidth + i]));
                     }
                 }
             }
 
             return bitmap;
         }
-
-        private Image<Rgba32> RenderTilesToImage(List<int[]> tiles)
-        {
-            int tileHeightCount = tiles.Count / TilesPerLine;
-            int imageWidth = TilePixelWidth * TilesPerLine;
-            int imageHeight = TilePixelHeight * tileHeightCount;
-
-            var bitmap = new Image<Rgba32>(imageWidth, imageHeight);
-            bitmap.Mutate(x => x.Clear(Color.White));
-
-            for (int index = 0; index < tiles.Count; index++)
-            {
-                var pixels = tiles[index];
-                int tileXOffset = index % TilesPerLine;
-                int tileYOffset = index / TilesPerLine;
-
-                for (int i = 0; i < TilePixelWidth; i++)
-                {
-                    for (int j = 0; j < TilePixelHeight; j++)
-                    {
-                        var color = Palette[pixels[j * TilePixelWidth + i]];
-
-                        bitmap[tileXOffset * TilePixelWidth + i, tileYOffset * TilePixelHeight + j] = color;
-                    }
-                }
-            }
-
-            return bitmap;
-        }
-
-        private readonly Dictionary<int, Rgba32> Palette = new Dictionary<int, Rgba32>()
-        {
-            {0, Color.White},
-            {1, Color.ParseHex("#AAAAAA")},
-            {2, Color.ParseHex("#555555")},
-            {3, Color.Black}
-        };
 
         private SKColor ColorFromPixelValue(int value)
         {

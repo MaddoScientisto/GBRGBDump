@@ -1,12 +1,11 @@
 using System.Diagnostics;
-using GBTools.ImageSharp.GameBoyCamera;
-using GBTools.ImageSharp.GameBoyCamera.Codec;
-using GBTools.ImageSharp.GameBoyCamera.Compatibility;
-using GBTools.ImageSharp.GameBoyCamera.Metadata;
-using GBTools.ImageSharp.GameBoyCamera.Model;
-using GBTools.ImageSharp.GameBoyCamera.Video;
+using GBTools.SkiaSharp.GameBoyCamera;
+using GBTools.SkiaSharp.GameBoyCamera.Codec;
+using GBTools.SkiaSharp.GameBoyCamera.Compatibility;
+using GBTools.SkiaSharp.GameBoyCamera.Metadata;
+using GBTools.SkiaSharp.GameBoyCamera.Model;
+using GBTools.SkiaSharp.GameBoyCamera.Video;
 using GBTools.PicNRec.Serial;
-using SixLabors.ImageSharp;
 
 return await ProgramEntry.MainAsync(args);
 
@@ -19,8 +18,6 @@ internal static class ProgramEntry
     {
         try
         {
-            Configuration.Default.Configure(new GameBoyCameraConfigurationModule());
-
             if (args.Length == 0)
             {
                 PrintUsage();
@@ -573,7 +570,7 @@ internal static class ProgramEntry
             GameBoyCameraConstants.RawPhotoTileWidth);
         var photo = new GbcPhoto(tileGrid, null, null, null);
         using var image = GameBoyCameraImageCodec.RenderPhoto(photo, GameBoyCameraPalette.Default);
-        await image.SaveAsPngAsync(outputPath);
+        await File.WriteAllBytesAsync(outputPath, GameBoyCameraImageCodec.EncodePng(image));
     }
 
     private static Task ExportVideoAsync(IReadOnlyList<GbcPhoto> photos, string outputPath, int magnification, double frameRate)
