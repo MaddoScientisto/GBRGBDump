@@ -1,5 +1,5 @@
-using GBTools.ImageSharp.GameBoyCamera;
-using GBTools.ImageSharp.GameBoyCamera.Model;
+using GBTools.SkiaSharp.GameBoyCamera;
+using GBTools.SkiaSharp.GameBoyCamera.Model;
 
 namespace GBRGBDump.Web.Static.Models;
 

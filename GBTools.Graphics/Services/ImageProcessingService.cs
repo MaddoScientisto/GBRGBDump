@@ -1,12 +1,5 @@
-﻿using SixLabors.ImageSharp.PixelFormats;
-using SixLabors.ImageSharp;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using SixLabors.ImageSharp.Processing;
-using GBTools.Common;
+﻿using GBTools.Common;
+using SkiaSharp;
 
 namespace GBTools.Graphics.Services;
 
@@ -17,27 +10,35 @@ public class ImageProcessingService
         if (base64Images == null || base64Images.Count == 0)
             throw new ArgumentException("List of base64 images cannot be empty.");
 
-        // Decode the base64 images to Image objects
-        var images = base64Images
-            .Select(DecodeBase64Image)
-            .ToList();
-
-        int i = 1;
-        foreach (var image in images.Skip(1))
+        List<SKBitmap> images = [];
+        try
         {
-            float alpha = 1f / (i + 1); // Example: 1st image 1, 2nd image 0.5, 3rd image 0.33, etc.
-            images[0].Mutate(ctx => ctx.DrawImage(image, PixelColorBlendingMode.Normal, alpha));
-            i++;
+            foreach (string base64Image in base64Images)
+            {
+                images.Add(DecodeBase64Image(base64Image));
+            }
+
+            using SKBitmap result = images[0].Copy();
+            using SKCanvas canvas = new(result);
+            for (int index = 1; index < images.Count; index++)
+            {
+                float alpha = 1f / (index + 1);
+                using SKPaint paint = new()
+                {
+                    Color = SKColors.White.WithAlpha((byte)(255 * alpha)),
+                };
+                canvas.DrawBitmap(images[index], 0, 0, paint);
+            }
+
+            return await Task.Run(() => EncodeImageToBase64(result));
         }
-
-        var resultBase64Image = await Task.Run(() => EncodeImageToBase64(images[0]));
-
-        foreach (var image in images)
+        finally
         {
-            image.Dispose();
+            foreach (SKBitmap image in images)
+            {
+                image.Dispose();
+            }
         }
-
-        return resultBase64Image;
     }
 
     public async Task<List<string>> RGBMergeAsync(List<string> base64Images, ChannelOrder channelOrder)
@@ -45,89 +46,111 @@ public class ImageProcessingService
         if (base64Images == null || base64Images.Count % 3 != 0)
             throw new ArgumentException("The list must contain images divisible by 3.");
 
-        // Decode the base64 images to Image objects
-        List<Image<L8>> grayscaleImages = base64Images
-            .Select(DecodeBase64ImageL8)
-            .ToList();
-
-        int groupSize = grayscaleImages.Count / 3;
-
-        var rgbImages = new List<Image<Rgba32>>();
-
-        for (int i = 0; i < groupSize; i++)
+        List<SKBitmap> grayscaleImages = [];
+        List<SKBitmap> rgbImages = [];
+        try
         {
-            Image<L8> redChannel, greenChannel, blueChannel;
-
-            switch (channelOrder)
+            foreach (string base64Image in base64Images)
             {
-                case ChannelOrder.Sequential:
-                    redChannel = grayscaleImages[i];
-                    greenChannel = grayscaleImages[i + groupSize];
-                    blueChannel = grayscaleImages[i + (2 * groupSize)];
-                    break;
-
-                case ChannelOrder.Interleaved:
-                    redChannel = grayscaleImages[3 * i];
-                    greenChannel = grayscaleImages[3 * i + 1];
-                    blueChannel = grayscaleImages[3 * i + 2];
-                    break;
-
-                default:
-                    throw new ArgumentException("Unsupported channel order.");
+                grayscaleImages.Add(DecodeBase64ImageL8(base64Image));
             }
 
-            // Create a new RGB image using the grayscale images as channels
-            var rgbImage = new Image<Rgba32>(redChannel.Width, redChannel.Height);
-            for (int y = 0; y < redChannel.Height; y++)
+            int groupSize = grayscaleImages.Count / 3;
+            for (int i = 0; i < groupSize; i++)
             {
-                for (int x = 0; x < redChannel.Width; x++)
+                SKBitmap redChannel, greenChannel, blueChannel;
+                switch (channelOrder)
                 {
-                    byte r = redChannel[x, y].PackedValue;
-                    byte g = greenChannel[x, y].PackedValue;
-                    byte b = blueChannel[x, y].PackedValue;
+                    case ChannelOrder.Sequential:
+                        redChannel = grayscaleImages[i];
+                        greenChannel = grayscaleImages[i + groupSize];
+                        blueChannel = grayscaleImages[i + (2 * groupSize)];
+                        break;
+                    case ChannelOrder.Interleaved:
+                        redChannel = grayscaleImages[3 * i];
+                        greenChannel = grayscaleImages[3 * i + 1];
+                        blueChannel = grayscaleImages[3 * i + 2];
+                        break;
+                    default:
+                        throw new ArgumentException("Unsupported channel order.");
+                }
 
-                    rgbImage[x, y] = new Rgba32(r, g, b);
+                if (redChannel.Width != greenChannel.Width
+                    || redChannel.Width != blueChannel.Width
+                    || redChannel.Height != greenChannel.Height
+                    || redChannel.Height != blueChannel.Height)
+                {
+                    throw new InvalidDataException("Channel images in each RGB group must have identical dimensions.");
+                }
+
+                SKBitmap rgbImage = new(redChannel.Width, redChannel.Height);
+                for (int y = 0; y < redChannel.Height; y++)
+                {
+                    for (int x = 0; x < redChannel.Width; x++)
+                    {
+                        byte r = redChannel.GetPixel(x, y).Red;
+                        byte g = greenChannel.GetPixel(x, y).Red;
+                        byte b = blueChannel.GetPixel(x, y).Red;
+                        rgbImage.SetPixel(x, y, new SKColor(r, g, b));
+                    }
+                }
+
+                rgbImages.Add(rgbImage);
+            }
+
+            return await Task.Run(() => rgbImages.Select(EncodeImageToBase64).ToList());
+        }
+        finally
+        {
+            foreach (SKBitmap image in grayscaleImages)
+            {
+                image.Dispose();
+            }
+
+            foreach (SKBitmap image in rgbImages)
+            {
+                image.Dispose();
+            }
+        }
+    }
+
+    private static SKBitmap DecodeBase64Image(string base64String)
+        => SKBitmap.Decode(Convert.FromBase64String(base64String))
+            ?? throw new InvalidDataException("Base64 payload does not contain a supported image.");
+
+    private static SKBitmap DecodeBase64ImageL8(string base64String)
+    {
+        using SKBitmap image = DecodeBase64Image(base64String);
+        SKBitmap grayscale = new(image.Width, image.Height);
+        try
+        {
+            for (int y = 0; y < image.Height; y++)
+            {
+                for (int x = 0; x < image.Width; x++)
+                {
+                    SKColor pixel = image.GetPixel(x, y);
+                    byte luminance = (byte)((pixel.Red * 299 + pixel.Green * 587 + pixel.Blue * 114 + 500) / 1000);
+                    grayscale.SetPixel(x, y, new SKColor(luminance, luminance, luminance));
                 }
             }
 
-            rgbImages.Add(rgbImage);
+            return grayscale;
         }
-
-        var encodedImages = await Task.Run(() => rgbImages.Select(EncodeImageToBase64).ToList());
-
-        foreach (var image in grayscaleImages)
+        catch
         {
-            image.Dispose();
+            grayscale.Dispose();
+            throw;
         }
-
-        foreach (var image in rgbImages)
-        {
-            image.Dispose();
-        }
-
-        return encodedImages;
     }
 
-    // Helper method to decode a base64 string to an Image<Rgba32>
-    private Image<Rgba32> DecodeBase64Image(string base64String)
-    {
-        byte[] imageBytes = Convert.FromBase64String(base64String);
-        return Image.Load<Rgba32>(imageBytes);
-    }
+    private static string EncodeImageToBase64(SKBitmap image)
+        => Convert.ToBase64String(EncodeImage(image));
 
-    // Helper method to decode a base64 string to an Image<L8> (grayscale)
-    private Image<L8> DecodeBase64ImageL8(string base64String)
+    private static byte[] EncodeImage(SKBitmap image)
     {
-        byte[] imageBytes = Convert.FromBase64String(base64String);
-        return Image.Load<L8>(imageBytes);
-    }
-
-    // Helper method to encode an image to a base64 string
-    private string EncodeImageToBase64(Image image)
-    {
-        using var memoryStream = new MemoryStream();
-        image.SaveAsPng(memoryStream);
-        byte[] imageBytes = memoryStream.ToArray();
-        return Convert.ToBase64String(imageBytes);
+        using SKImage skImage = SKImage.FromBitmap(image);
+        using SKData data = skImage.Encode(SKEncodedImageFormat.Png, 100)
+            ?? throw new InvalidOperationException("SkiaSharp could not encode the bitmap as PNG.");
+        return data.ToArray();
     }
 }

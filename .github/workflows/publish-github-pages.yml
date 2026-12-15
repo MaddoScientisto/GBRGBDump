@@ -10,7 +10,7 @@ on:
       - Directory.Build.props
       - GBRGBDump.slnx
       - GBRGBDump.Web.Static/**
-      - GBTools.ImageSharp.GameBoyCamera/**
+      - GBTools.SkiaSharp.GameBoyCamera/**
       - GBTools.PicNRec.Serial/**
   workflow_dispatch:
 

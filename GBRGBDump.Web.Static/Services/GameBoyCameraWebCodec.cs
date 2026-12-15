@@ -1,29 +1,17 @@
 using System.IO.Compression;
 using System.Text;
 using GBRGBDump.Web.Static.Models;
-using GBTools.ImageSharp.GameBoyCamera;
-using GBTools.ImageSharp.GameBoyCamera.Codec;
-using GBTools.ImageSharp.GameBoyCamera.Compatibility;
-using GBTools.ImageSharp.GameBoyCamera.Metadata;
-using GBTools.ImageSharp.GameBoyCamera.Model;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats;
-using SixLabors.ImageSharp.Formats.Bmp;
-using SixLabors.ImageSharp.Formats.Gif;
-using SixLabors.ImageSharp.Formats.Jpeg;
-using SixLabors.ImageSharp.Formats.Png;
-using SixLabors.ImageSharp.PixelFormats;
+using GBTools.SkiaSharp.GameBoyCamera;
+using GBTools.SkiaSharp.GameBoyCamera.Codec;
+using GBTools.SkiaSharp.GameBoyCamera.Compatibility;
+using GBTools.SkiaSharp.GameBoyCamera.Metadata;
+using GBTools.SkiaSharp.GameBoyCamera.Model;
+using SkiaSharp;
 
 namespace GBRGBDump.Web.Static.Services;
 
 public sealed class GameBoyCameraWebCodec
 {
-    private static readonly Configuration ImageConfiguration = CreateImageConfiguration();
-    private static readonly DecoderOptions DecoderOptions = new()
-    {
-        Configuration = ImageConfiguration,
-    };
-
     public IReadOnlyList<string> SupportedImportExtensions { get; } =
     [
         ".sav",
@@ -47,9 +35,9 @@ public sealed class GameBoyCameraWebCodec
         for (int index = 0; index < album.Photos.Count; index++)
         {
             GbcPhoto photo = album.Photos[index];
-            using Image<Rgba32> rendered = GameBoyCameraImageCodec.RenderPhoto(photo);
+            using SKBitmap rendered = GameBoyCameraImageCodec.RenderPhoto(photo);
             using MemoryStream previewStream = new();
-            rendered.Save(previewStream, new PngEncoder());
+            previewStream.Write(GameBoyCameraImageCodec.EncodePng(rendered));
 
             string baseName = Path.GetFileNameWithoutExtension(fileName);
             string displayName = album.Photos.Count == 1
@@ -170,21 +158,21 @@ public sealed class GameBoyCameraWebCodec
 
     private static void WriteRenderedImage(Stream stream, GbcPhoto photo, ExportFormat format)
     {
-        using Image<Rgba32> rendered = GameBoyCameraImageCodec.RenderPhoto(photo);
+        using SKBitmap rendered = GameBoyCameraImageCodec.RenderPhoto(photo);
 
         switch (format)
         {
             case ExportFormat.Png:
-                rendered.Save(stream, new PngEncoder());
+                WriteEncodedImage(rendered, stream, SKEncodedImageFormat.Png);
                 break;
             case ExportFormat.Gif:
-                rendered.Save(stream, new GifEncoder());
+                WriteEncodedImage(rendered, stream, SKEncodedImageFormat.Gif);
                 break;
             case ExportFormat.Jpeg:
-                rendered.Save(stream, new JpegEncoder { Quality = 100 });
+                WriteEncodedImage(rendered, stream, SKEncodedImageFormat.Jpeg);
                 break;
             case ExportFormat.Bmp:
-                rendered.Save(stream, new BmpEncoder());
+                WriteEncodedImage(rendered, stream, SKEncodedImageFormat.Bmp);
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(format), format, "Unsupported rendered export format.");
@@ -229,8 +217,8 @@ public sealed class GameBoyCameraWebCodec
             throw new InvalidOperationException("GBCI export only supports 128x112 or 160x144 tile grids. Choose JSON, PNG, GIF, JPEG, BMP, or GB-BIN01 for this import.");
         }
 
-        using Image<Rgba32> rendered = GameBoyCameraImageCodec.RenderPhoto(photo);
-        rendered.Save(stream, new GameBoyCameraEncoder());
+        using SKBitmap rendered = GameBoyCameraImageCodec.RenderPhoto(photo);
+        GameBoyCameraEncoder.Encode(rendered, stream);
     }
 
     private static bool IsCanonicalGrid(GbcTileGrid grid) =>
@@ -259,7 +247,7 @@ public sealed class GameBoyCameraWebCodec
 
     private static GbcAlbum LoadCanonicalAlbum(Stream stream)
     {
-        using Image<Rgba32> image = Image.Load<Rgba32>(DecoderOptions, stream);
+        using SKBitmap image = GameBoyCameraDecoder.DecodeCanonical(stream);
         GbcTileGrid grid = GameBoyCameraImageCodec.EncodeToTileGrid(image);
         return new GbcAlbum(
             new GameBoyCameraAlbumMetadata(GameBoyCameraSourceKind.Canonical, null, 0, null, null),
@@ -373,10 +361,155 @@ public sealed class GameBoyCameraWebCodec
         return string.IsNullOrWhiteSpace(sanitized) ? "photo" : sanitized;
     }
 
-    private static Configuration CreateImageConfiguration()
+    private static void WriteEncodedImage(SKBitmap bitmap, Stream stream, SKEncodedImageFormat format)
     {
-        Configuration configuration = Configuration.Default.Clone();
-        configuration.Configure(new GameBoyCameraConfigurationModule());
-        return configuration;
+        if (format == SKEncodedImageFormat.Bmp)
+        {
+            WriteBitmapAsBmp(bitmap, stream);
+            return;
+        }
+
+        if (format == SKEncodedImageFormat.Gif)
+        {
+            WriteBitmapAsGif(bitmap, stream);
+            return;
+        }
+
+        using SKImage image = SKImage.FromBitmap(bitmap);
+        using SKData data = image.Encode(format, 100)
+            ?? throw new InvalidOperationException($"SkiaSharp could not encode the image as {format}.");
+        data.SaveTo(stream);
+    }
+
+    private static void WriteBitmapAsBmp(SKBitmap bitmap, Stream stream)
+    {
+        int rowSize = checked((bitmap.Width * 3 + 3) & ~3);
+        int imageSize = checked(rowSize * bitmap.Height);
+
+        using BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true);
+        writer.Write((byte)'B');
+        writer.Write((byte)'M');
+        writer.Write(checked(54 + imageSize));
+        writer.Write(0);
+        writer.Write(54);
+        writer.Write(40);
+        writer.Write(bitmap.Width);
+        writer.Write(bitmap.Height);
+        writer.Write((short)1);
+        writer.Write((short)24);
+        writer.Write(0);
+        writer.Write(imageSize);
+        writer.Write(2835);
+        writer.Write(2835);
+        writer.Write(0);
+        writer.Write(0);
+
+        byte[] row = new byte[rowSize];
+        for (int y = bitmap.Height - 1; y >= 0; y--)
+        {
+            Array.Clear(row);
+            for (int x = 0; x < bitmap.Width; x++)
+            {
+                SKColor pixel = bitmap.GetPixel(x, y);
+                int offset = x * 3;
+                row[offset] = pixel.Blue;
+                row[offset + 1] = pixel.Green;
+                row[offset + 2] = pixel.Red;
+            }
+
+            writer.Write(row);
+        }
+    }
+
+    private static void WriteBitmapAsGif(SKBitmap bitmap, Stream stream)
+    {
+        if (bitmap.Width > ushort.MaxValue || bitmap.Height > ushort.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(nameof(bitmap), "GIF dimensions cannot exceed 65535 pixels.");
+        }
+
+        using BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true);
+        writer.Write(Encoding.ASCII.GetBytes("GIF89a"));
+        writer.Write((ushort)bitmap.Width);
+        writer.Write((ushort)bitmap.Height);
+        writer.Write((byte)0xF7);
+        writer.Write((byte)0);
+        writer.Write((byte)0);
+
+        for (int index = 0; index < 256; index++)
+        {
+            byte red = (byte)(((index >> 5) & 0x07) * 255 / 7);
+            byte green = (byte)(((index >> 2) & 0x07) * 255 / 7);
+            byte blue = (byte)((index & 0x03) * 255 / 3);
+            writer.Write(red);
+            writer.Write(green);
+            writer.Write(blue);
+        }
+
+        writer.Write(new byte[] { 0x21, 0xF9, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00 });
+        writer.Write((byte)0x2C);
+        writer.Write((ushort)0);
+        writer.Write((ushort)0);
+        writer.Write((ushort)bitmap.Width);
+        writer.Write((ushort)bitmap.Height);
+        writer.Write((byte)0);
+        writer.Write((byte)8);
+
+        using MemoryStream compressed = new();
+        GifCodeBitWriter bitWriter = new(compressed);
+        bitWriter.Write(256);
+        for (int y = 0; y < bitmap.Height; y++)
+        {
+            for (int x = 0; x < bitmap.Width; x++)
+            {
+                SKColor pixel = bitmap.GetPixel(x, y);
+                int index = (pixel.Red & 0xE0)
+                    | ((pixel.Green & 0xE0) >> 3)
+                    | ((pixel.Blue & 0xC0) >> 6);
+                bitWriter.Write(index);
+                bitWriter.Write(256);
+            }
+        }
+
+        bitWriter.Write(257);
+        bitWriter.Flush();
+        byte[] data = compressed.ToArray();
+        for (int offset = 0; offset < data.Length; offset += 255)
+        {
+            int count = Math.Min(255, data.Length - offset);
+            writer.Write((byte)count);
+            writer.Write(data, offset, count);
+        }
+
+        writer.Write((byte)0);
+        writer.Write((byte)0x3B);
+    }
+
+    private sealed class GifCodeBitWriter(Stream stream)
+    {
+        private int _buffer;
+        private int _bitCount;
+
+        public void Write(int code)
+        {
+            _buffer |= code << _bitCount;
+            _bitCount += 9;
+            while (_bitCount >= 8)
+            {
+                stream.WriteByte((byte)_buffer);
+                _buffer >>= 8;
+                _bitCount -= 8;
+            }
+        }
+
+        public void Flush()
+        {
+            if (_bitCount > 0)
+            {
+                stream.WriteByte((byte)_buffer);
+                _buffer = 0;
+                _bitCount = 0;
+            }
+        }
     }
 }

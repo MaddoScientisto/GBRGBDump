@@ -94,10 +94,10 @@ jobs:
       shell: bash
       run: |
         declare -a publish_targets=(
-          "GBTools.ImageSharp.GameBoyCamera.Avalonia ./GBTools.ImageSharp.GameBoyCamera.Avalonia/GBTools.ImageSharp.GameBoyCamera.Avalonia.csproj win-x64"
-          "GBTools.ImageSharp.GameBoyCamera.Avalonia ./GBTools.ImageSharp.GameBoyCamera.Avalonia/GBTools.ImageSharp.GameBoyCamera.Avalonia.csproj win-arm64"
-          "GBTools.ImageSharp.GameBoyCamera.Avalonia ./GBTools.ImageSharp.GameBoyCamera.Avalonia/GBTools.ImageSharp.GameBoyCamera.Avalonia.csproj linux-x64"
-          "GBTools.ImageSharp.GameBoyCamera.Avalonia ./GBTools.ImageSharp.GameBoyCamera.Avalonia/GBTools.ImageSharp.GameBoyCamera.Avalonia.csproj linux-arm64"
+          "GBTools.SkiaSharp.GameBoyCamera.Avalonia ./GBTools.SkiaSharp.GameBoyCamera.Avalonia/GBTools.SkiaSharp.GameBoyCamera.Avalonia.csproj win-x64"
+          "GBTools.SkiaSharp.GameBoyCamera.Avalonia ./GBTools.SkiaSharp.GameBoyCamera.Avalonia/GBTools.SkiaSharp.GameBoyCamera.Avalonia.csproj win-arm64"
+          "GBTools.SkiaSharp.GameBoyCamera.Avalonia ./GBTools.SkiaSharp.GameBoyCamera.Avalonia/GBTools.SkiaSharp.GameBoyCamera.Avalonia.csproj linux-x64"
+          "GBTools.SkiaSharp.GameBoyCamera.Avalonia ./GBTools.SkiaSharp.GameBoyCamera.Avalonia/GBTools.SkiaSharp.GameBoyCamera.Avalonia.csproj linux-arm64"
           "GBTools.PicNRec.Serial.Console ./GBTools.PicNRec.Serial.Console/GBTools.PicNRec.Serial.Console.csproj win-x64"
           "GBTools.PicNRec.Serial.Console ./GBTools.PicNRec.Serial.Console/GBTools.PicNRec.Serial.Console.csproj win-arm64"
           "GBTools.PicNRec.Serial.Console ./GBTools.PicNRec.Serial.Console/GBTools.PicNRec.Serial.Console.csproj linux-x64"
@@ -115,8 +115,8 @@ jobs:
 
     # Build NuGet Packages
     - run: |
-        dotnet pack ./GBTools.ImageSharp.GameBoyCamera/GBTools.ImageSharp.GameBoyCamera.csproj -v d --configuration Release --output ${{ env.NuGetDirectory }}
-        dotnet pack ./GBTools.ImageSharp.GameBoyCamera.Lite/GBTools.ImageSharp.GameBoyCamera.Lite.csproj -v d --configuration Release --output ${{ env.NuGetDirectory }}
+        dotnet pack ./GBTools.SkiaSharp.GameBoyCamera/GBTools.SkiaSharp.GameBoyCamera.csproj -v d --configuration Release --output ${{ env.NuGetDirectory }}
+        dotnet pack ./GBTools.SkiaSharp.GameBoyCamera.Lite/GBTools.SkiaSharp.GameBoyCamera.Lite.csproj -v d --configuration Release --output ${{ env.NuGetDirectory }}
         dotnet pack ./GBTools.PicNRec.Serial/GBTools.PicNRec.Serial.csproj -v d --configuration Release --output ${{ env.NuGetDirectory }}
 
     # Upload NuGet Packages Artifacts
@@ -132,29 +132,29 @@ jobs:
     - name: Upload Avalonia Artifact win-x64
       uses: actions/upload-artifact@v4
       with:
-        name: GBTools.ImageSharp.GameBoyCamera.Avalonia-win-x64
-        path: publish/GBTools.ImageSharp.GameBoyCamera.Avalonia/win-x64/**
+        name: GBTools.SkiaSharp.GameBoyCamera.Avalonia-win-x64
+        path: publish/GBTools.SkiaSharp.GameBoyCamera.Avalonia/win-x64/**
         if-no-files-found: error
 
     - name: Upload Avalonia Artifact win-arm64
       uses: actions/upload-artifact@v4
       with:
-        name: GBTools.ImageSharp.GameBoyCamera.Avalonia-win-arm64
-        path: publish/GBTools.ImageSharp.GameBoyCamera.Avalonia/win-arm64/**
+        name: GBTools.SkiaSharp.GameBoyCamera.Avalonia-win-arm64
+        path: publish/GBTools.SkiaSharp.GameBoyCamera.Avalonia/win-arm64/**
         if-no-files-found: error
 
     - name: Upload Avalonia Artifact linux-x64
       uses: actions/upload-artifact@v4
       with:
-        name: GBTools.ImageSharp.GameBoyCamera.Avalonia-linux-x64
-        path: publish/GBTools.ImageSharp.GameBoyCamera.Avalonia/linux-x64/**
+        name: GBTools.SkiaSharp.GameBoyCamera.Avalonia-linux-x64
+        path: publish/GBTools.SkiaSharp.GameBoyCamera.Avalonia/linux-x64/**
         if-no-files-found: error
 
     - name: Upload Avalonia Artifact linux-arm64
       uses: actions/upload-artifact@v4
       with:
-        name: GBTools.ImageSharp.GameBoyCamera.Avalonia-linux-arm64
-        path: publish/GBTools.ImageSharp.GameBoyCamera.Avalonia/linux-arm64/**
+        name: GBTools.SkiaSharp.GameBoyCamera.Avalonia-linux-arm64
+        path: publish/GBTools.SkiaSharp.GameBoyCamera.Avalonia/linux-arm64/**
         if-no-files-found: error
 
     - name: Upload PicNRec Console Artifact win-x64
